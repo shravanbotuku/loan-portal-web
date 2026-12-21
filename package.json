@@ -1,0 +1,13 @@
+{
+  "name": "loan-portal-web",
+  "version": "0.1.0",
+  "description": "Customer pages of the synthetic loan-portal application",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/",
+    "stubs": "node stubs/stub-apis.js"
+  }
+}
