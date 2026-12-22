@@ -12,11 +12,29 @@ All data is synthetic.
 
 | Path | Purpose |
 |---|---|
-| `GET /apply`, `POST /apply` | Application form. Sends the application to `applications-api` and shows the application id. |
-| `GET /status`, `GET /status?id=<uuid>` | Status lookup. Asks `status-api` and shows the answer. |
+| `GET /` | Home page: what the site is, links to apply and to check a status. |
+| `GET /apply`, `POST /apply` | Application form with a message under each field that needs fixing. Sends the application to `applications-api` and shows the confirmation page (application id, copy button, link to the status page). |
+| `GET /status`, `GET /status?id=<uuid>` | Status lookup. Asks `status-api` and shows a status card: in review, approved or rejected, with decision time and reason. |
+| `GET /static/*` | The stylesheet, a small script and the icon, from the `public/` folder. Cached for a year; the page links carry a version in the query string that changes with the files. |
 | `GET /healthz` | Liveness. |
 | `GET /readyz` | Readiness. Does not depend on the other services; turns 503 while the pod shuts down. |
 | `GET /metrics` | Prometheus text format (request count and duration by route). |
+
+## Screens
+
+The site is for a made-up lender ("Fernbrook Lending"). Pages are rendered on the server ([src/pages.js](src/pages.js)); the look is one plain stylesheet ([public/site.css](public/site.css)). No framework, no build step, no fonts or images downloaded: system fonts only. Light and dark mode follow the browser setting. On a laptop or desktop the main content and a help card sit side by side; on a phone they stack in one column.
+
+- Home: short explanation, "Apply" and "Check status" buttons, three steps.
+- Apply: name, email (demo: `@example.com` only), amount in whole dollars, term (a list), purpose. Errors appear in a summary at the top and under each field; what was typed stays in the form.
+- Confirmation: the application id with a "Copy id" button (needs the small script; without it the id can still be selected) and a link to its status.
+- Status: id lookup, then a card. Each state has a word, a symbol and a colour, so it does not depend on colour alone.
+- Errors: friendly 404, 413, 500 and 502 pages. They show a reference (the request id) and nothing about the inside of the system.
+
+Screenshots are not committed. To see the pages, run it as described below.
+
+### Security headers
+
+Every response carries a Content-Security-Policy that allows only this origin (`default-src 'none'`, scripts, styles and images from `'self'`, no inline scripts or styles), plus `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, cross-origin and permissions policies. HTML pages are `no-store`. All user text and all text from other services is escaped. HSTS is left to the load balancer.
 
 It never calls `loan-review`. The form takes whole dollars and sends cents, as the API contract says.
 
@@ -41,11 +59,13 @@ npm run stubs
 APPLICATIONS_API_URL=http://127.0.0.1:9001 STATUS_API_URL=http://127.0.0.1:9002 npm start
 ```
 
-Open <http://localhost:8080/apply>. The stubs keep applications in memory; looking up the same id a second time shows a decision.
+Open <http://localhost:8080/>. The stubs keep applications in memory; looking up the same id a second time shows a decision.
 
 ```bash
 npm test
 ```
+
+The Dockerfile copies `public/` into the image next to `src/`. The app reads those files once at start and writes nothing, so a read-only root filesystem is fine.
 
 Settings (environment variables): `PORT` (8080), `APPLICATIONS_API_URL`, `STATUS_API_URL`, `REQUEST_TIMEOUT_MS`, `REQUEST_RETRIES`.
 
@@ -62,5 +82,7 @@ One JSON line per request on stdout: time, level, request id, method, route, sta
 
 - Service-to-service traffic relies on network policy only; no service authentication yet.
 - No CSRF token, no rate limiting and no login: the pages are anonymous and the data is synthetic. The WAF in front is the platform's job.
-- Pages have no styling on purpose.
+- A successful submit is answered with the confirmation page directly (no redirect), so reloading that page asks the browser to send the form again.
+- The amount cap (10,000,000 dollars) in the form check is only a sanity limit; `applications-api` decides the real limits.
+- The copy button has only been tried in one browser; where the clipboard is not allowed, it selects the id instead.
 - No image build, scan or chart policy check in CI yet.

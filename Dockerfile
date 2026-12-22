@@ -5,6 +5,8 @@ FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee8
 WORKDIR /app
 COPY package.json ./
 COPY src ./src
+# CSS, JS and the icon. The app reads them from /app/public when it starts and never writes there.
+COPY public ./public
 
 # Run stage: distroless, no shell and no package manager. Its entrypoint is already "node".
 FROM gcr.io/distroless/nodejs26-debian13@sha256:1999add58ac3e8267655ac284abb7a518edd4bc39c2d41fa77beb50844421661

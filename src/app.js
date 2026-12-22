@@ -3,23 +3,33 @@ const { randomUUID } = require('node:crypto');
 const logger = require('./logger');
 const metrics = require('./metrics');
 const pages = require('./pages');
+const assets = require('./assets');
 
 const MAX_BODY_BYTES = 10 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REQUEST_ID = /^[A-Za-z0-9-]{1,64}$/;
 
-// A small amount of sanity checking here so the customer gets a quick message.
+// A small amount of sanity checking here so the customer gets a quick, specific message per field.
 // applications-api validates again: it is the one that decides.
+// Returns { application } when fine, or { values, errors } where errors maps a field name to a message.
+const MAX_DOLLARS = 10000000; // keeps dollars * 100 far below the largest safe integer
 function parseApplication(form) {
-  const name = (form.get('name') || '').trim();
-  const email = (form.get('email') || '').trim();
-  const purpose = (form.get('purpose') || '').trim();
-  const dollars = Number(form.get('amount'));
-  const termMonths = Number(form.get('termMonths'));
-  if (!name || !email.includes('@') || !purpose) return { error: 'Please fill in name, email and purpose.' };
-  if (!Number.isInteger(dollars) || dollars < 1) return { error: 'Amount must be a whole number of dollars, at least 1.' };
-  if (!Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600) return { error: 'Term must be between 1 and 600 months.' };
-  return { application: { applicant: { name, email }, amount: dollars * 100, termMonths, purpose } };
+  const values = {};
+  for (const k of ['name', 'email', 'amount', 'termMonths', 'purpose']) values[k] = (form.get(k) || '').trim();
+  const errors = {};
+  if (!values.name) errors.name = 'Enter your full name.';
+  if (!values.email) errors.email = 'Enter your email address.';
+  else if (!/^[^@\s]+@example\.com$/i.test(values.email)) errors.email = 'Use an email address ending in @example.com (this is a demo).';
+  const dollars = Number(values.amount);
+  if (!values.amount) errors.amount = 'Enter the amount you would like to borrow.';
+  else if (!Number.isInteger(dollars) || dollars < 1) errors.amount = 'Enter a whole number of dollars, at least 1.';
+  else if (dollars > MAX_DOLLARS) errors.amount = 'That amount is too large for this form.';
+  const termMonths = Number(values.termMonths);
+  if (!values.termMonths) errors.termMonths = 'Choose a term.';
+  else if (!Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600) errors.termMonths = 'Choose a term between 1 and 600 months.';
+  if (!values.purpose) errors.purpose = 'Tell us what the loan is for.';
+  if (Object.keys(errors).length > 0) return { values, errors };
+  return { application: { applicant: { name: values.name, email: values.email }, amount: dollars * 100, termMonths, purpose: values.purpose } };
 }
 
 function readBody(req) {
@@ -40,13 +50,27 @@ function readBody(req) {
   });
 }
 
+const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 function send(res, status, contentType, body, extraHeaders = {}) {
   res.writeHead(status, {
     'content-type': contentType,
-    // Pages load nothing else, so the browser may load nothing else.
-    'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    // Everything the pages use comes from this same origin (CSS, JS, icon), and nothing is inline.
+    'content-security-policy': CSP,
     'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY', // older browsers; frame-ancestors in the CSP does the same
     'referrer-policy': 'no-referrer',
+    'cross-origin-opener-policy': 'same-origin',
+    'cross-origin-resource-policy': 'same-origin',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=()',
     'cache-control': 'no-store',
     ...extraHeaders,
   });
@@ -75,8 +99,19 @@ function createHandler({ clients, isReady = () => true }) {
       return '/metrics';
     }
     if (pathname === '/' && method === 'GET') {
-      send(res, 302, 'text/plain; charset=utf-8', '', { location: '/apply' });
+      html(res, 200, pages.home());
       return '/';
+    }
+
+    // CSS, JS and the icon. The page links carry ?v=<version>, so they can be cached for a year.
+    if (pathname.startsWith('/static/') && method === 'GET') {
+      const asset = assets.get(pathname);
+      if (!asset) {
+        html(res, 404, pages.errorPage('404', 'Page not found', 'There is nothing at this address.', requestId));
+        return 'not_found';
+      }
+      send(res, 200, asset.type, asset.body, { 'cache-control': 'public, max-age=31536000, immutable' });
+      return '/static/*';
     }
 
     if (pathname === '/apply' && method === 'GET') {
@@ -88,28 +123,30 @@ function createHandler({ clients, isReady = () => true }) {
       try {
         form = new URLSearchParams(await readBody(req));
       } catch {
-        html(res, 413, pages.errorPage('Too large', 'The form is too large.'));
+        html(res, 413, pages.errorPage('413', 'Form too large', 'The form you sent is too large.', requestId));
         return '/apply';
       }
       const parsed = parseApplication(form);
-      if (parsed.error) {
-        html(res, 400, pages.applyForm(parsed.error));
+      if (parsed.errors) {
+        html(res, 400, pages.applyForm(parsed.values, parsed.errors));
         return '/apply';
       }
+      const trouble = () => html(res, 502, pages.errorPage('502', 'We could not confirm your application',
+        'Something went wrong on our side and we cannot tell whether your application was received. Please wait a few minutes and try again.', requestId));
       try {
         const result = await clients.submitApplication(parsed.application, requestId);
         if (result.status === 202 && result.data && typeof result.data.applicationId === 'string') {
           html(res, 200, pages.submitted(result.data.applicationId));
         } else if (result.status === 400) {
           const msg = (result.data && result.data.error) || 'The application was not accepted.';
-          html(res, 400, pages.applyForm(msg));
+          html(res, 400, pages.applyForm(Object.fromEntries(form), { form: msg }));
         } else {
           logger.warn('unexpected answer from applications-api', { requestId, upstreamStatus: result.status });
-          html(res, 502, pages.errorPage('Try again later', 'We could not process your application.'));
+          trouble();
         }
       } catch (err) {
         logger.warn('applications-api call failed', { requestId, error: err.message });
-        html(res, 502, pages.errorPage('Try again later', 'We could not reach the application service.'));
+        trouble();
       }
       return '/apply';
     }
@@ -117,30 +154,32 @@ function createHandler({ clients, isReady = () => true }) {
     if (pathname === '/status' && method === 'GET') {
       const id = (url.searchParams.get('id') || '').trim();
       if (!id) {
-        html(res, 200, pages.statusForm());
+        html(res, 200, pages.statusPage('', ''));
         return '/status';
       }
       // Only a UUID may go into the path of the outbound call.
       if (!UUID.test(id)) {
-        html(res, 400, pages.statusForm('That is not a valid application id.'));
+        html(res, 400, pages.statusPage(id, 'That does not look like an application id. It has 36 characters, for example 3f2b8a52-1c1e-4b7e-9d52-0a1b2c3d4e5f.'));
         return '/status';
       }
+      const trouble = () => html(res, 502, pages.errorPage('502', 'We could not read the status',
+        'Something went wrong on our side. Please wait a few minutes and try again.', requestId));
       try {
         const result = await clients.getStatus(id, requestId);
         if (result.status === 200 && result.data) html(res, 200, pages.statusResult(result.data));
-        else if (result.status === 404) html(res, 404, pages.statusForm('No application found with that id.'));
+        else if (result.status === 404) html(res, 404, pages.statusPage(id, 'We could not find an application with that id. Check it and try again.'));
         else {
           logger.warn('unexpected answer from status-api', { requestId, upstreamStatus: result.status });
-          html(res, 502, pages.errorPage('Try again later', 'We could not read the status.'));
+          trouble();
         }
       } catch (err) {
         logger.warn('status-api call failed', { requestId, error: err.message });
-        html(res, 502, pages.errorPage('Try again later', 'We could not reach the status service.'));
+        trouble();
       }
       return '/status';
     }
 
-    html(res, 404, pages.errorPage('Not found', 'There is nothing at this address.'));
+    html(res, 404, pages.errorPage('404', 'Page not found', 'There is nothing at this address.', requestId));
     return 'not_found';
   }
 
@@ -156,7 +195,7 @@ function createHandler({ clients, isReady = () => true }) {
       routeName = await route(req, res, url, requestId);
     } catch (err) {
       logger.error('unhandled error', { requestId, error: err.message });
-      if (!res.headersSent) html(res, 500, pages.errorPage('Error', 'Something went wrong.'));
+      if (!res.headersSent) html(res, 500, pages.errorPage('500', 'Something went wrong', 'Please try again in a few minutes.', requestId));
     }
 
     const seconds = Number(process.hrtime.bigint() - started) / 1e9;
