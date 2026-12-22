@@ -6,3 +6,5 @@ stubs
 *.md
 Dockerfile
 .dockerignore
+scan
+scripts
