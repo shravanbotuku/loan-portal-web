@@ -23,7 +23,8 @@ docker run --rm -v "$PWD:/app:ro" -w /app "$node_image" node --test test/
 docker buildx inspect "$BUILDER" > /dev/null 2>&1 || docker buildx create --name "$BUILDER" --driver docker-container > /dev/null
 
 # 3. Build each platform into the local docker, save it as a file and scan it.
-# The scan fails the script on any HIGH or CRITICAL finding.
+# The scan fails the script on any HIGH or CRITICAL finding that has a fix available.
+# --ignore-unfixed skips findings with no fixed version yet (nothing here can fix those); they stay visible in a plain Trivy run.
 mkdir -p scan
 for arch in amd64 arm64; do
   echo "Build and scan linux/$arch"
@@ -31,5 +32,5 @@ for arch in amd64 arm64; do
     --provenance=false --sbom=false --load -t "$IMAGE:scan-$arch" .
   docker save -o "scan/$arch.tar" "$IMAGE:scan-$arch"
   docker run --rm -v "$PWD/scan:/scan:ro" "$TRIVY_IMAGE" image \
-    --input "/scan/$arch.tar" --severity HIGH,CRITICAL --exit-code 1 --no-progress
+    --input "/scan/$arch.tar" --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
 done

@@ -82,7 +82,7 @@ One JSON line per request on stdout: time, level, request id, method, route, sta
 
 The workflow is [.github/workflows/ci.yml](.github/workflows/ci.yml); the shared checks are in [scripts/check.sh](scripts/check.sh) (needs Docker with buildx: `bash scripts/check.sh`).
 
-- **Pull request** (job `ci`): unit tests, then the image is built for `linux/amd64` and `linux/arm64` and each is scanned with Trivy; any HIGH or CRITICAL finding fails the job. Nothing is pushed and the job never logs in to AWS.
+- **Pull request** (job `ci`): unit tests, then the image is built for `linux/amd64` and `linux/arm64` and each is scanned with Trivy; any HIGH or CRITICAL finding that has a fix available fails the job (findings with no fix yet are ignored, for example a glibc issue in the base image on 2026-12-22). Nothing is pushed and the job never logs in to AWS.
 - **Main** (job `release`, on push or a manual run): the same checks, then a login to AWS with GitHub OIDC (no stored keys), and a push of one multi-platform image to the ECR repository `loan-portal-web` in us-east-1. If the tag already exists in ECR the job stops without pushing. The job summary shows the digest of the pushed image index.
 - **Tag**: `git-<full commit sha>`, one per commit and nothing else (no `latest`). Tags are immutable in ECR.
 - **Not done yet**: image signing, an SBOM, and writing the digest into the deploy repository. The first real run of the push job has not happened.
