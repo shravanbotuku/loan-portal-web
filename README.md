@@ -76,7 +76,7 @@ One JSON line per request on stdout: time, level, request id, method, route, sta
 ## Image and deployment
 
 - [Dockerfile](Dockerfile): two stages, base images pinned by digest, numeric user 10001, no shell in the final image, port 8080, works with a read-only root filesystem. Not built yet (no Docker on the author's machine); the first build will run in CI.
-- Deploy values for the gitops `charts/app` chart live in the `loan-portal-deploy` repository (folder `web/`), not here. The image name is `loan-portal/web`.
+- Deploy values for the gitops `charts/app` chart live in the `loan-portal-deploy` repository (folder `web/`), not here. The image name is `loan-portal-web`.
 
 ## Known limits (phase 1)
 
