@@ -11,7 +11,7 @@ COPY src ./src
 COPY public ./public
 
 # Run stage: distroless, no shell and no package manager. Its entrypoint is already "node".
-FROM gcr.io/distroless/nodejs26-debian13@sha256:1999add58ac3e8267655ac284abb7a518edd4bc39c2d41fa77beb50844421661
+FROM gcr.io/distroless/nodejs26-debian13@sha256:351a33934f885827006929ac6195ad0b6dacd860f039285affa9ff7f23daa578
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /app /app
 # Numeric user, so Kubernetes can check "runAsNonRoot" without looking up a name.
