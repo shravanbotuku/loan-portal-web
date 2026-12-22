@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 # Build stage: the service has no npm dependencies, so this only collects the files to ship.
 # Base images are pinned by digest (an index digest, so one pin covers amd64 and arm64).
-FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
+# The build stage runs on the builder's own CPU (BUILDPLATFORM): it only copies text files (no RUN, no native code),
+# so the same files go into the amd64 and the arm64 image and no emulation is needed.
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 COPY package.json ./
 COPY src ./src

@@ -75,8 +75,17 @@ One JSON line per request on stdout: time, level, request id, method, route, sta
 
 ## Image and deployment
 
-- [Dockerfile](Dockerfile): two stages, base images pinned by digest, numeric user 10001, no shell in the final image, port 8080, works with a read-only root filesystem. Not built yet (no Docker on the author's machine); the first build will run in CI.
+- [Dockerfile](Dockerfile): two stages, base images pinned by digest, numeric user 10001, no shell in the final image, port 8080, works with a read-only root filesystem. The build stage runs on the builder's own CPU because it only copies text files, so the arm64 image needs no emulation. Not built yet (no Docker on the author's machine); the first build will run in CI.
 - Deploy values for the gitops `charts/app` chart live in the `loan-portal-deploy` repository (folder `web/`), not here. The image name is `loan-portal-web`.
+
+## Build and release
+
+The workflow is [.github/workflows/ci.yml](.github/workflows/ci.yml); the shared checks are in [scripts/check.sh](scripts/check.sh) (needs Docker with buildx: `bash scripts/check.sh`).
+
+- **Pull request** (job `ci`): unit tests, then the image is built for `linux/amd64` and `linux/arm64` and each is scanned with Trivy; any HIGH or CRITICAL finding fails the job. Nothing is pushed and the job never logs in to AWS.
+- **Main** (job `release`, on push or a manual run): the same checks, then a login to AWS with GitHub OIDC (no stored keys), and a push of one multi-platform image to the ECR repository `loan-portal-web` in us-east-1. If the tag already exists in ECR the job stops without pushing. The job summary shows the digest of the pushed image index.
+- **Tag**: `git-<full commit sha>`, one per commit and nothing else (no `latest`). Tags are immutable in ECR.
+- **Not done yet**: image signing, an SBOM, and writing the digest into the deploy repository. The first real run of the push job has not happened.
 
 ## Known limits (phase 1)
 
@@ -85,4 +94,4 @@ One JSON line per request on stdout: time, level, request id, method, route, sta
 - A successful submit is answered with the confirmation page directly (no redirect), so reloading that page asks the browser to send the form again.
 - The amount cap (10,000,000 dollars) in the form check is only a sanity limit; `applications-api` decides the real limits.
 - The copy button has only been tried in one browser; where the clipboard is not allowed, it selects the id instead.
-- No image build, scan or chart policy check in CI yet.
+- No chart policy check in CI yet. The image build, scan and push workflow is new and has not run yet.
