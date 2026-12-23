@@ -1,6 +1,6 @@
 # loan-portal-web
 
-> Work in progress. Phase 1: runs on a laptop with stubs, no AWS, not deployed anywhere. Nothing here is a measured result.
+> Work in progress. CI builds and pushes an image to ECR from `main`, but nothing has been deployed to a cluster. Locally it runs on a laptop with stubs. Nothing here is a measured result.
 
 Customer-facing web pages of the synthetic loan-portal application (Node.js, no framework, no npm dependencies). The only service of the application with an ingress.
 
@@ -85,13 +85,13 @@ The workflow is [.github/workflows/ci.yml](.github/workflows/ci.yml); the shared
 - **Pull request** (job `ci`): unit tests, then the image is built for `linux/amd64` and `linux/arm64` and each is scanned with Trivy; any HIGH or CRITICAL finding that has a fix available fails the job (findings with no fix yet are ignored, for example a glibc issue in the base image on 2026-12-22). Nothing is pushed and the job never logs in to AWS.
 - **Main** (job `release`, on push or a manual run): the same checks, then a login to AWS with GitHub OIDC (no stored keys), and a push of one multi-platform image to the ECR repository `loan-portal-web` in us-east-1. If the tag already exists in ECR the job stops without pushing. The job summary shows the digest of the pushed image index.
 - **Tag**: `git-<full commit sha>`, one per commit and nothing else (no `latest`). Tags are immutable in ECR.
-- **Not done yet**: image signing, an SBOM, and writing the digest into the deploy repository. The first real run of the push job has not happened.
+- **Not done yet**: image signing, an SBOM, and writing the digest into the deploy repository. The push job has run on `main` and pushed an image to ECR; nothing has been deployed to a cluster.
 
-## Known limits (phase 1)
+## Known limits
 
 - Service-to-service traffic relies on network policy only; no service authentication yet.
 - No CSRF token, no rate limiting and no login: the pages are anonymous and the data is synthetic. The WAF in front is the platform's job.
 - A successful submit is answered with the confirmation page directly (no redirect), so reloading that page asks the browser to send the form again.
 - The amount cap (10,000,000 dollars) in the form check is only a sanity limit; `applications-api` decides the real limits.
 - The copy button has only been tried in one browser; where the clipboard is not allowed, it selects the id instead.
-- No chart policy check in CI yet. The image build, scan and push workflow is new and has not run yet.
+- No chart policy check in CI yet.
